@@ -49,10 +49,12 @@ async function fetchImage(url: string): Promise<Buffer | null> {
       return await fs.readFile(localPath);
     }
     if (!/^https:\/\//i.test(url)) return null;
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" || parsed.hostname !== "res.cloudinary.com") return null;
     const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
     if (!res.ok) return null;
     const bytes = Buffer.from(await res.arrayBuffer());
-    return bytes.length <= 8 * 1024 * 1024 ? bytes : null;
+    return bytes.length > 0 && bytes.length <= 8 * 1024 * 1024 ? bytes : null;
   } catch {
     return null;
   }

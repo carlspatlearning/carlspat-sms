@@ -14,9 +14,9 @@ export interface UploadResult {
  * Upload an image buffer. Uses Cloudinary when configured (production),
  * otherwise saves under ./uploads and serves via /uploads (development).
  */
-export async function uploadImage(buffer: Buffer, folder: string, filename: string): Promise<UploadResult> {
+export async function uploadImage(buffer: Buffer, folder: string, filename: string, accessMode: "public" | "authenticated" = "public"): Promise<UploadResult> {
   if (env.cloudinary.enabled) {
-    return uploadToCloudinary(buffer, folder, filename);
+    return uploadToCloudinary(buffer, folder, filename, accessMode);
   }
   await fs.mkdir(path.join(LOCAL_UPLOAD_DIR, folder), { recursive: true });
   const safeName = `${Date.now()}-${filename.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
@@ -24,7 +24,7 @@ export async function uploadImage(buffer: Buffer, folder: string, filename: stri
   return { url: `/uploads/${folder}/${safeName}`, provider: "local" };
 }
 
-async function uploadToCloudinary(buffer: Buffer, folder: string, filename: string): Promise<UploadResult> {
+async function uploadToCloudinary(buffer: Buffer, folder: string, filename: string, accessMode: "public" | "authenticated"): Promise<UploadResult> {
   const timestamp = Math.floor(Date.now() / 1000);
   const publicId = `carlspat/${folder}/${path.parse(filename).name}-${timestamp}`;
   // Cloudinary signed upload: SHA-1 over sorted params + api secret
@@ -37,6 +37,7 @@ async function uploadToCloudinary(buffer: Buffer, folder: string, filename: stri
   form.append("timestamp", String(timestamp));
   form.append("public_id", publicId);
   form.append("signature", signature);
+  form.append("access_mode", accessMode);
 
   const res = await fetch(
     `https://api.cloudinary.com/v1_1/${env.cloudinary.cloudName}/image/upload`,

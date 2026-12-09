@@ -57,7 +57,7 @@ router.post(
   upload.single("file"),
   asyncHandler(async (req, res) => {
     if (!req.file) throw ApiError.badRequest("No file uploaded (use multipart field 'file')");
-    const result = withAbsoluteUrl(req, await uploadImage(req.file.buffer, "branding", req.file.originalname));
+    const result = withAbsoluteUrl(req, await uploadImage(req.file.buffer, "branding", req.file.originalname, "public"));
     audit(req, "upload.logo", "File", result.url);
     res.status(201).json({ success: true, data: result });
   })
