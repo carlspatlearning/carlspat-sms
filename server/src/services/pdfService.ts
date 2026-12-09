@@ -3,6 +3,8 @@ import QRCode from "qrcode";
 import crypto from "crypto";
 import { env } from "../config/env";
 import { StudentTermResult } from "./resultService";
+import fs from "fs/promises";
+import path from "path";
 
 export interface ReportCardData {
   school: {
@@ -40,10 +42,17 @@ export function reportSignature(studentId: string, termId: string): string {
 
 async function fetchImage(url: string): Promise<Buffer | null> {
   try {
-    if (url.startsWith("/")) return null; // local dev path — skip embedding
-    const res = await fetch(url);
+    if (url.startsWith("/uploads/")) {
+      const localPath = path.resolve(process.cwd(), "uploads", url.slice("/uploads/".length));
+      const uploadsRoot = `${path.resolve(process.cwd(), "uploads")}${path.sep}`;
+      if (!localPath.startsWith(uploadsRoot)) return null;
+      return await fs.readFile(localPath);
+    }
+    if (!/^https:\/\//i.test(url)) return null;
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
     if (!res.ok) return null;
-    return Buffer.from(await res.arrayBuffer());
+    const bytes = Buffer.from(await res.arrayBuffer());
+    return bytes.length <= 8 * 1024 * 1024 ? bytes : null;
   } catch {
     return null;
   }
@@ -266,7 +275,7 @@ function abbreviate(name: string): string {
 // ── Receipt ──────────────────────────────────────────────────────────────────
 
 export interface ReceiptData {
-  school: { name: string; motto: string; address: string; phone: string; email: string };
+  school: { name: string; motto: string; address: string; phone: string; email: string; logoUrl: string | null };
   receiptNo: string;
   studentName: string;
   admissionNo: string;
@@ -287,11 +296,13 @@ export async function renderReceipt(data: ReceiptData): Promise<Buffer> {
   doc.on("data", (c: Buffer) => chunks.push(c));
   const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
   const w = doc.page.width - 56;
+  const logo = data.school.logoUrl ? await fetchImage(data.school.logoUrl) : null;
 
-  doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(15).text(data.school.name.toUpperCase(), { align: "center" });
-  doc.fillColor(GOLD).font("Helvetica-Oblique").fontSize(8.5).text(`"${data.school.motto}"`, { align: "center" });
-  doc.fillColor(GREY).font("Helvetica").fontSize(7).text(data.school.address, { align: "center" });
-  doc.text(`Tel: ${data.school.phone} · ${data.school.email}`, { align: "center" });
+  if (logo) doc.image(logo, 28, 26, { fit: [54, 54] });
+  doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(15).text(data.school.name.toUpperCase(), logo ? 86 : 28, 28, { width: logo ? w - 58 : w, align: "center" });
+  doc.fillColor(GOLD).font("Helvetica-Oblique").fontSize(8.5).text(`"${data.school.motto}"`, logo ? 86 : 28, doc.y + 2, { width: logo ? w - 58 : w, align: "center" });
+  doc.fillColor(GREY).font("Helvetica").fontSize(7).text(data.school.address, logo ? 86 : 28, doc.y + 2, { width: logo ? w - 58 : w, align: "center" });
+  doc.text(`Tel: ${data.school.phone} · ${data.school.email}`, logo ? 86 : 28, doc.y + 1, { width: logo ? w - 58 : w, align: "center" });
   doc.moveDown(0.5);
   doc.moveTo(28, doc.y).lineTo(doc.page.width - 28, doc.y).lineWidth(1.5).stroke(NAVY);
   doc.moveDown(0.4);
