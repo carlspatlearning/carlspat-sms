@@ -27,8 +27,9 @@ export async function uploadImage(buffer: Buffer, folder: string, filename: stri
 async function uploadToCloudinary(buffer: Buffer, folder: string, filename: string, accessMode: "public" | "authenticated"): Promise<UploadResult> {
   const timestamp = Math.floor(Date.now() / 1000);
   const publicId = `carlspat/${folder}/${path.parse(filename).name}-${timestamp}`;
-  // Cloudinary signed upload: SHA-1 over sorted params + api secret
-  const toSign = `public_id=${publicId}&timestamp=${timestamp}${env.cloudinary.apiSecret}`;
+  // Cloudinary requires all non-empty upload parameters, including access_mode,
+  // to be in the signature in lexicographic order.
+  const toSign = `access_mode=${accessMode}&public_id=${publicId}&timestamp=${timestamp}${env.cloudinary.apiSecret}`;
   const signature = crypto.createHash("sha1").update(toSign).digest("hex");
 
   const form = new FormData();
