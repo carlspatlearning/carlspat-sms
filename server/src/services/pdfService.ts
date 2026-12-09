@@ -77,9 +77,19 @@ export async function renderReportCard(data: ReportCardData, verifyUrl: string):
     data.student.passportUrl ? fetchImage(data.student.passportUrl) : null,
     QRCode.toBuffer(verifyUrl, { width: 96, margin: 1 }),
   ]);
+  if (data.school.logoUrl && !logo) {
+    console.error("Report card school logo could not be loaded", {
+      url: data.school.logoUrl.replace(/([?&](?:signature|token|key)=)[^&]+/gi, "$1[redacted]"),
+    });
+  }
 
   // ── Header ──────────────────────────────────────────────────────────────
   if (logo) doc.image(logo, 36, 36, { fit: [64, 64] });
+  else {
+    doc.save().roundedRect(36, 36, 64, 64, 4).lineWidth(1).strokeColor("#d1d5db").stroke();
+    doc.fillColor(GREY).font("Helvetica").fontSize(7).text("SCHOOL\nLOGO", 36, 59, { width: 64, align: "center" });
+    doc.restore();
+  }
   doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(18).text(data.school.name.toUpperCase(), 110, 40, {
     width: pageWidth - 150,
     align: "center",
