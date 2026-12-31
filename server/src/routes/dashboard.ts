@@ -46,11 +46,11 @@ router.get(
     if (term && canSeeFinance) {
       const students = await prisma.student.findMany({
         where: { schoolId, status: "ACTIVE" },
-        select: { id: true, classRoomId: true },
+        select: { id: true, classRoomId: true, parentId: true },
       });
       const studentIds = students.map((s) => s.id);
 
-      const [structures, itemsByStudent, waiversByStudent, paidByStudent, allPaid, expenditureAgg] =
+      const [structures, itemsByStudent, waiversByStudent, paidByStudent, allPaid, expenditureAgg, categoriesById] =
         await Promise.all([
           prisma.feeStructure.groupBy({
             by: ["classRoomId", "categoryId"],
@@ -83,6 +83,7 @@ router.get(
             where: { schoolId, ...expensesInTerm(term) },
             _sum: { amount: true },
           }),
+          prisma.feeCategory.findMany({ where: { schoolId }, select: { id: true, name: true } }),
         ]);
 
       const perClass = new Map<string, Map<string, number>>();
@@ -101,6 +102,11 @@ router.get(
       }
       const waivedFor = sumBy(waiversByStudent);
       const paidFor = sumBy(paidByStudent);
+      const tuitionCategories = new Set(categoriesById.filter((category) => /^tuition\b/i.test(category.name.trim())).map((category) => category.id));
+      const activeByParent = new Map<string, number>();
+      for (const student of students) {
+        if (student.parentId) activeByParent.set(student.parentId, (activeByParent.get(student.parentId) ?? 0) + 1);
+      }
 
       let expected = 0;
       let waived = 0;
@@ -111,7 +117,9 @@ router.get(
         for (const [categoryId, amount] of ownItems.get(s.id) ?? []) categories.set(categoryId, amount);
         const currentTermFees = [...categories.values()].reduce((sum, amount) => sum + amount, 0);
         const billed = currentTermFees + await getCarryForwardBalance(s.id, term.id);
-        const discount = waivedFor.get(s.id) ?? 0;
+        const tuition = [...categories].filter(([categoryId]) => tuitionCategories.has(categoryId)).reduce((sum, [, amount]) => sum + amount, 0);
+        const siblingDiscount = s.parentId && (activeByParent.get(s.parentId) ?? 0) >= 3 ? Math.round(tuition * 10) / 100 : 0;
+        const discount = (waivedFor.get(s.id) ?? 0) + siblingDiscount;
         const paid = paidFor.get(s.id) ?? 0;
         expected += billed;
         waived += discount;

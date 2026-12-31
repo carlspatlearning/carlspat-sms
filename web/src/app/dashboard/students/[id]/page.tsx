@@ -56,7 +56,7 @@ interface ResultData {
 }
 
 interface FeeBalance {
-  expected: number; waived: number; paid: number; outstanding: number; fullyPaid: boolean;
+  expected: number; waived: number; siblingDiscount?: number; paid: number; outstanding: number; fullyPaid: boolean;
   items: { category: string; amount: number }[];
 }
 
@@ -342,7 +342,8 @@ export default function StudentDetailPage() {
                     </TR>
                   ))}
                   <TR><TD className="font-semibold">Expected total</TD><TD className="text-right font-semibold">{formatNaira(fees.expected)}</TD></TR>
-                  {fees.waived > 0 && <TR><TD>Waivers / discounts</TD><TD className="text-right">-{formatNaira(fees.waived)}</TD></TR>}
+                  {fees.waived - (fees.siblingDiscount ?? 0) > 0 && <TR><TD>Waivers / discounts</TD><TD className="text-right">-{formatNaira(fees.waived - (fees.siblingDiscount ?? 0))}</TD></TR>}
+                  {(fees.siblingDiscount ?? 0) > 0 && <TR><TD>Family discount (10% of tuition)</TD><TD className="text-right">-{formatNaira(fees.siblingDiscount ?? 0)}</TD></TR>}
                   <TR><TD>Paid</TD><TD className="text-right text-green-600">{formatNaira(fees.paid)}</TD></TR>
                   <TR><TD className="font-bold">Outstanding</TD><TD className={cn("text-right font-bold", fees.outstanding > 0 && "text-destructive")}>{formatNaira(fees.outstanding)}</TD></TR>
                 </TBody>

@@ -7,7 +7,7 @@ import request from "supertest";
 
 const mockPrisma = {
   school: { findUnique: jest.fn() },
-  student: { findUnique: jest.fn() },
+  student: { findUnique: jest.fn(), count: jest.fn() },
   term: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn() },
   studentFeeItem: { findMany: jest.fn().mockResolvedValue([]) },
   feeStructure: { findMany: jest.fn() },
@@ -175,5 +175,39 @@ describe("Student fee additions", () => {
     const balance = await getFeeBalance("student-1", "term-1");
     expect(balance.expected).toBe(53000);
     expect(balance.items.map((item) => item.category)).toEqual(["Tuition Fee", "Development Levy", "Transport"]);
+  });
+});
+
+describe("Family tuition discount", () => {
+  it("discounts tuition only for each active pupil when a parent has three active pupils", async () => {
+    arrange({ paid: 0 });
+    mockPrisma.student.findUnique.mockResolvedValue({
+      id: "student-1", schoolId: "school-1", classRoomId: "class-1",
+      parentId: "parent-1", status: "ACTIVE",
+    });
+    mockPrisma.student.count.mockResolvedValue(3);
+    mockPrisma.term.findUnique.mockResolvedValue({ schoolId: "school-1", sessionId: "session-1", startDate: new Date("2026-09-01"), isCurrent: true });
+    mockPrisma.term.findMany.mockResolvedValue([]);
+    const balance = await getFeeBalance("student-1", "term-1");
+    expect(balance.expected).toBe(50000);
+    expect(balance.siblingDiscount).toBe(4500);
+    expect(balance.outstanding).toBe(45500);
+    expect(mockPrisma.student.count).toHaveBeenCalledWith({
+      where: { schoolId: "school-1", parentId: "parent-1", status: "ACTIVE" },
+    });
+  });
+
+  it("does not discount tuition with only two active pupils", async () => {
+    arrange({ paid: 0 });
+    mockPrisma.student.findUnique.mockResolvedValue({
+      id: "student-1", schoolId: "school-1", classRoomId: "class-1",
+      parentId: "parent-1", status: "ACTIVE",
+    });
+    mockPrisma.student.count.mockResolvedValue(2);
+    mockPrisma.term.findUnique.mockResolvedValue({ schoolId: "school-1", sessionId: "session-1", startDate: new Date("2026-09-01"), isCurrent: true });
+    mockPrisma.term.findMany.mockResolvedValue([]);
+    const balance = await getFeeBalance("student-1", "term-1");
+    expect(balance.siblingDiscount).toBe(0);
+    expect(balance.outstanding).toBe(50000);
   });
 });

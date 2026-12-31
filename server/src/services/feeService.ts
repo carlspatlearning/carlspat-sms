@@ -1,4 +1,4 @@
-import { PaymentStatus } from "@prisma/client";
+import { PaymentStatus, StudentStatus } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { ApiError } from "../utils/apiError";
 
@@ -7,6 +7,7 @@ export interface FeeBalance {
   termId: string;
   expected: number;
   waived: number;
+  siblingDiscount: number;
   paid: number;
   outstanding: number;
   fullyPaid: boolean;
@@ -21,7 +22,7 @@ export interface FeeBalance {
 async function getTermOnlyBalance(studentId: string, termId: string): Promise<FeeBalance> {
   const student = await prisma.student.findUnique({
     where: { id: studentId },
-    select: { id: true, classRoomId: true },
+    select: { id: true, schoolId: true, classRoomId: true, parentId: true, status: true },
   });
   if (!student) throw ApiError.notFound("Student not found");
 
@@ -53,7 +54,19 @@ async function getTermOnlyBalance(studentId: string, termId: string): Promise<Fe
   ];
 
   const expected = items.reduce((sum, s) => sum + (typeof s.amount === "number" ? s.amount : s.amount.toNumber()), 0);
-  const waived = Number(waivers._sum.amount ?? 0);
+  let siblingDiscount = 0;
+  if (student.status === StudentStatus.ACTIVE && student.parentId) {
+    const activeSiblings = await prisma.student.count({
+      where: { schoolId: student.schoolId, parentId: student.parentId, status: StudentStatus.ACTIVE },
+    });
+    if (activeSiblings >= 3) {
+      const tuition = items
+        .filter((item) => /^tuition\b/i.test(item.category.name.trim()))
+        .reduce((sum, item) => sum + (typeof item.amount === "number" ? item.amount : item.amount.toNumber()), 0);
+      siblingDiscount = Math.round(tuition * 10) / 100;
+    }
+  }
+  const waived = Number(waivers._sum.amount ?? 0) + siblingDiscount;
   const paid = Number(payments._sum.amount ?? 0);
   const outstanding = Math.max(0, expected - waived - paid);
 
@@ -62,6 +75,7 @@ async function getTermOnlyBalance(studentId: string, termId: string): Promise<Fe
     termId,
     expected,
     waived,
+    siblingDiscount,
     paid,
     outstanding,
     fullyPaid: outstanding <= 0,
