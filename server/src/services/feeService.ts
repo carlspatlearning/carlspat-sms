@@ -18,7 +18,7 @@ export interface FeeBalance {
  *   expected = Σ fee structure for the student's class + term
  *   outstanding = expected − waivers − successful payments
  */
-export async function getFeeBalance(studentId: string, termId: string): Promise<FeeBalance> {
+async function getTermOnlyBalance(studentId: string, termId: string): Promise<FeeBalance> {
   const student = await prisma.student.findUnique({
     where: { id: studentId },
     select: { id: true, classRoomId: true },
@@ -72,6 +72,42 @@ export async function getFeeBalance(studentId: string, termId: string): Promise<
       dueDate: s.dueDate ? s.dueDate.toISOString() : null,
     })),
   };
+}
+
+/** Read-only carryover. Historical fee and payment rows stay in their original terms. */
+export async function getFeeBalance(studentId: string, termId: string): Promise<FeeBalance> {
+  const balance = await getTermOnlyBalance(studentId, termId);
+  const carried = await getCarryForwardBalance(studentId, termId);
+  if (carried <= 0) return balance;
+
+  const expected = balance.expected + carried;
+  const outstanding = Math.max(0, expected - balance.waived - balance.paid);
+  return {
+    ...balance,
+    expected,
+    outstanding,
+    fullyPaid: outstanding <= 0,
+    items: [{ category: "Outstanding from previous terms", amount: carried, dueDate: null }, ...balance.items],
+  };
+}
+
+export async function getCarryForwardBalance(studentId: string, termId: string): Promise<number> {
+  const term = await prisma.term.findUnique({
+    where: { id: termId },
+    select: { schoolId: true, startDate: true, isCurrent: true },
+  });
+  if (!term?.isCurrent) return 0;
+
+  const previousTerms = await prisma.term.findMany({
+    where: { schoolId: term.schoolId, startDate: { lt: term.startDate } },
+    select: { id: true },
+  });
+  let carried = 0;
+  for (const previous of previousTerms) {
+    const historical = await getTermOnlyBalance(studentId, previous.id);
+    carried += historical.outstanding;
+  }
+  return carried;
 }
 
 export const REPORT_CARD_LOCK_MESSAGE =

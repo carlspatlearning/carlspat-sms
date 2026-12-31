@@ -4,7 +4,7 @@ import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../middleware/error";
 import { authenticate, authorize, STAFF } from "../middleware/auth";
 import { currentSchoolId, requireActiveSchool } from "../middleware/tenant";
-import { getFeeBalance } from "../services/feeService";
+import { getCarryForwardBalance, getFeeBalance } from "../services/feeService";
 import { expensesInTerm } from "../utils/expenseScope";
 
 const router = Router();
@@ -98,7 +98,8 @@ router.get(
       let collected = 0;
       let outstanding = 0;
       for (const s of students) {
-        const billed = ownItems.get(s.id) ?? (s.classRoomId ? perClass.get(s.classRoomId) ?? 0 : 0);
+        const currentTermFees = ownItems.get(s.id) ?? (s.classRoomId ? perClass.get(s.classRoomId) ?? 0 : 0);
+        const billed = currentTermFees + await getCarryForwardBalance(s.id, term.id);
         const discount = waivedFor.get(s.id) ?? 0;
         const paid = paidFor.get(s.id) ?? 0;
         expected += billed;

@@ -8,7 +8,7 @@ import request from "supertest";
 const mockPrisma = {
   school: { findUnique: jest.fn() },
   student: { findUnique: jest.fn() },
-  term: { findUnique: jest.fn(), findFirst: jest.fn() },
+  term: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn() },
   studentFeeItem: { findMany: jest.fn().mockResolvedValue([]) },
   feeStructure: { findMany: jest.fn() },
   feeWaiver: { aggregate: jest.fn() },
@@ -24,7 +24,7 @@ jest.mock("../src/services/resultService", () => ({
 import { createApp } from "../src/app";
 import { signAccessToken } from "../src/utils/jwt";
 import { Role } from "@prisma/client";
-import { REPORT_CARD_LOCK_MESSAGE } from "../src/services/feeService";
+import { getFeeBalance, REPORT_CARD_LOCK_MESSAGE } from "../src/services/feeService";
 
 const app = createApp();
 const parentToken = signAccessToken({ sub: "parent-user-1", role: Role.PARENT, schoolId: "school-1" });
@@ -133,5 +133,27 @@ describe("Student results fee lock", () => {
       .get("/api/v1/results/student/student-1")
       .set("Authorization", `Bearer ${adminToken}`);
     expect(res.status).toBe(200);
+  });
+});
+
+describe("Read-only fee carryover", () => {
+  it("includes unpaid earlier fees in the current term without writing records", async () => {
+    arrange({ paid: 0 });
+    mockPrisma.term.findUnique.mockResolvedValue({ schoolId: "school-1", startDate: new Date("2026-09-01"), isCurrent: true });
+    mockPrisma.term.findMany.mockResolvedValue([{ id: "prior-term" }]);
+    mockPrisma.feeStructure.findMany.mockImplementation(({ where }: { where: { termId: string } }) =>
+      Promise.resolve(where.termId === "prior-term"
+        ? [{ amount: 10000, category: { name: "Tuition Fee" }, dueDate: null }]
+        : [{ amount: 20000, category: { name: "Tuition Fee" }, dueDate: null }])
+    );
+    mockPrisma.payment.aggregate.mockImplementation(({ where }: { where: { termId: string } }) =>
+      Promise.resolve({ _sum: { amount: where.termId === "prior-term" ? 6000 : 1000 } })
+    );
+
+    const balance = await getFeeBalance("student-1", "current-term");
+    expect(balance.expected).toBe(24000);
+    expect(balance.outstanding).toBe(23000);
+    expect(balance.items[0]).toMatchObject({ category: "Outstanding from previous terms", amount: 4000 });
+    expect(mockPrisma.studentFeeItem.findMany).toHaveBeenCalledTimes(2);
   });
 });
