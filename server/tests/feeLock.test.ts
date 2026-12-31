@@ -160,3 +160,20 @@ describe("Read-only fee carryover", () => {
     expect(mockPrisma.studentFeeItem.findMany).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("Student fee additions", () => {
+  it("keeps class fees when an extra student category is assigned", async () => {
+    arrange({ paid: 0 });
+    mockPrisma.studentFeeItem.findMany.mockResolvedValueOnce([
+      { categoryId: "transport", amount: 3000, category: { name: "Transport" } },
+    ]);
+    mockPrisma.feeStructure.findMany.mockResolvedValueOnce([
+      { categoryId: "tuition", amount: 45000, category: { name: "Tuition Fee" } },
+      { categoryId: "development", amount: 5000, category: { name: "Development Levy" } },
+    ]);
+    mockPrisma.term.findUnique.mockResolvedValueOnce(null);
+    const balance = await getFeeBalance("student-1", "term-1");
+    expect(balance.expected).toBe(53000);
+    expect(balance.items.map((item) => item.category)).toEqual(["Tuition Fee", "Development Levy", "Transport"]);
+  });
+});

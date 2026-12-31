@@ -205,15 +205,15 @@ function StaffFees() {
     setItemsLoading(true);
     try {
       const r = await api.get<ApiResponse<StudentFeeItem[]>>(`/fees/student-items?studentId=${student.id}&termId=${term.id}`);
-      if (r.data.length > 0) {
-        setStudentItems(r.data);
-      } else {
-        const classFees = structures
-          .filter((s) => s.classRoom.id === student.classRoomId && s.term.id === term.id)
-          .map((s) => ({ ...s, inherited: true }));
-        setStudentItems(classFees);
-      }
-    } catch { setStudentItems([]); }
+      const assignedCategories = new Set(r.data.map((item) => item.category.id));
+      const classFees = structures
+        .filter((s) => s.classRoom.id === student.classRoomId && s.term.id === term.id && !assignedCategories.has(s.category.id))
+        .map((s) => ({ ...s, inherited: true }));
+      setStudentItems([...classFees, ...r.data]);
+    } catch (err) {
+      setStudentItems([]);
+      setMessage({ type: "destructive", text: err instanceof Error ? err.message : "Could not load student fees." });
+    }
     finally { setItemsLoading(false); }
   }
 
@@ -544,7 +544,7 @@ function StaffFees() {
         title={`Add fee item — ${feeStudent?.firstName} ${feeStudent?.lastName}`}>
         <form onSubmit={addStudentItem} className="space-y-4">
           <p className="text-xs text-muted-foreground">
-            Only categories you add here will be billed to this student. Existing items are preserved.
+            This fee is added to the student&apos;s class fees. Existing class fees remain billed.
           </p>
           <div>
             <Label htmlFor="aicat">Fee category</Label>

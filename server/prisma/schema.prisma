@@ -634,8 +634,8 @@ model FeeWaiver {
   term    Term    @relation(fields: [termId], references: [id], onDelete: Cascade)
 }
 
-// Per-student fee assignments: only the categories in this table are billed for a student.
-// If a student has no entries here the system falls back to the class-wide FeeStructure.
+// Per-student fee assignments add to the class fee structure. For a category
+// present in both places, the student's amount takes precedence.
 model StudentFeeItem {
   id         String   @id @default(cuid())
   schoolId   String

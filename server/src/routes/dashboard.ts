@@ -53,14 +53,13 @@ router.get(
       const [structures, itemsByStudent, waiversByStudent, paidByStudent, allPaid, expenditureAgg] =
         await Promise.all([
           prisma.feeStructure.groupBy({
-            by: ["classRoomId"],
+            by: ["classRoomId", "categoryId"],
             where: { schoolId, termId: term.id },
             _sum: { amount: true },
           }),
-          // Per-student billing overrides the class structure, exactly as
-          // getFeeBalance does — otherwise students on bespoke fees are costed wrong.
+          // Individual amounts replace only the matching class category.
           prisma.studentFeeItem.groupBy({
-            by: ["studentId"],
+            by: ["studentId", "categoryId"],
             where: { termId: term.id, studentId: { in: studentIds } },
             _sum: { amount: true },
           }),
@@ -86,10 +85,20 @@ router.get(
           }),
         ]);
 
-      const perClass = new Map(structures.map((s) => [s.classRoomId, Number(s._sum.amount ?? 0)]));
+      const perClass = new Map<string, Map<string, number>>();
+      for (const row of structures) {
+        const fees = perClass.get(row.classRoomId) ?? new Map<string, number>();
+        fees.set(row.categoryId, Number(row._sum.amount ?? 0));
+        perClass.set(row.classRoomId, fees);
+      }
       const sumBy = (rows: { studentId: string; _sum: { amount: unknown } }[]) =>
         new Map(rows.map((r) => [r.studentId, Number(r._sum.amount ?? 0)]));
-      const ownItems = sumBy(itemsByStudent);
+      const ownItems = new Map<string, Map<string, number>>();
+      for (const row of itemsByStudent) {
+        const fees = ownItems.get(row.studentId) ?? new Map<string, number>();
+        fees.set(row.categoryId, Number(row._sum.amount ?? 0));
+        ownItems.set(row.studentId, fees);
+      }
       const waivedFor = sumBy(waiversByStudent);
       const paidFor = sumBy(paidByStudent);
 
@@ -98,7 +107,9 @@ router.get(
       let collected = 0;
       let outstanding = 0;
       for (const s of students) {
-        const currentTermFees = ownItems.get(s.id) ?? (s.classRoomId ? perClass.get(s.classRoomId) ?? 0 : 0);
+        const categories = new Map(s.classRoomId ? perClass.get(s.classRoomId) : undefined);
+        for (const [categoryId, amount] of ownItems.get(s.id) ?? []) categories.set(categoryId, amount);
+        const currentTermFees = [...categories.values()].reduce((sum, amount) => sum + amount, 0);
         const billed = currentTermFees + await getCarryForwardBalance(s.id, term.id);
         const discount = waivedFor.get(s.id) ?? 0;
         const paid = paidFor.get(s.id) ?? 0;

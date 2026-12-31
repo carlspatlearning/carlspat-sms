@@ -25,9 +25,8 @@ async function getTermOnlyBalance(studentId: string, termId: string): Promise<Fe
   });
   if (!student) throw ApiError.notFound("Student not found");
 
-  // Per-student assignments take priority over class-wide fee structures.
-  // If the student has no explicit assignments yet, fall back to the class structure
-  // so existing data continues to work before the admin migrates to per-student billing.
+  // Class fees remain billed when a student receives an extra fee item.
+  // An individual item in the same category overrides that one class amount.
   const [studentItems, waivers, payments] = await Promise.all([
     prisma.studentFeeItem.findMany({
       where: { studentId, termId },
@@ -41,17 +40,17 @@ async function getTermOnlyBalance(studentId: string, termId: string): Promise<Fe
   ]);
 
   type LineItem = { amount: { toNumber(): number } | number; category: { name: string }; dueDate?: Date | null };
-  let items: LineItem[];
-  if (studentItems.length > 0) {
-    items = studentItems;
-  } else {
-    items = student.classRoomId
+  const classItems = student.classRoomId
       ? await prisma.feeStructure.findMany({
           where: { termId, classRoomId: student.classRoomId },
           include: { category: true },
         })
       : [];
-  }
+  const individualCategories = new Set(studentItems.map((item) => item.categoryId));
+  const items: LineItem[] = [
+    ...classItems.filter((item) => !individualCategories.has(item.categoryId)),
+    ...studentItems,
+  ];
 
   const expected = items.reduce((sum, s) => sum + (typeof s.amount === "number" ? s.amount : s.amount.toNumber()), 0);
   const waived = Number(waivers._sum.amount ?? 0);
