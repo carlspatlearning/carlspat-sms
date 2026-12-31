@@ -94,12 +94,12 @@ export async function getFeeBalance(studentId: string, termId: string): Promise<
 export async function getCarryForwardBalance(studentId: string, termId: string): Promise<number> {
   const term = await prisma.term.findUnique({
     where: { id: termId },
-    select: { schoolId: true, startDate: true, isCurrent: true },
+    select: { schoolId: true, sessionId: true, startDate: true, isCurrent: true },
   });
   if (!term?.isCurrent) return 0;
 
   const previousTerms = await prisma.term.findMany({
-    where: { schoolId: term.schoolId, startDate: { lt: term.startDate } },
+    where: { schoolId: term.schoolId, sessionId: term.sessionId, startDate: { lt: term.startDate } },
     select: { id: true },
   });
   let carried = 0;

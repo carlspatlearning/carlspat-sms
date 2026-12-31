@@ -139,7 +139,7 @@ describe("Student results fee lock", () => {
 describe("Read-only fee carryover", () => {
   it("includes unpaid earlier fees in the current term without writing records", async () => {
     arrange({ paid: 0 });
-    mockPrisma.term.findUnique.mockResolvedValue({ schoolId: "school-1", startDate: new Date("2026-09-01"), isCurrent: true });
+    mockPrisma.term.findUnique.mockResolvedValue({ schoolId: "school-1", sessionId: "2026-2027", startDate: new Date("2027-01-01"), isCurrent: true });
     mockPrisma.term.findMany.mockResolvedValue([{ id: "prior-term" }]);
     mockPrisma.feeStructure.findMany.mockImplementation(({ where }: { where: { termId: string } }) =>
       Promise.resolve(where.termId === "prior-term"
@@ -154,6 +154,9 @@ describe("Read-only fee carryover", () => {
     expect(balance.expected).toBe(24000);
     expect(balance.outstanding).toBe(23000);
     expect(balance.items[0]).toMatchObject({ category: "Outstanding from previous terms", amount: 4000 });
+    expect(mockPrisma.term.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ sessionId: "2026-2027" }),
+    }));
     expect(mockPrisma.studentFeeItem.findMany).toHaveBeenCalledTimes(2);
   });
 });
