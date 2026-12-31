@@ -117,6 +117,10 @@ export async function getCarryForwardBalance(studentId: string, termId: string):
   });
   let carried = 0;
   for (const previous of previousTerms) {
+    // A pupil who had no score in a term had not yet joined for fee carryover
+    // purposes. Do not bill a newly admitted pupil for that earlier term.
+    const hadScore = await prisma.score.count({ where: { studentId, termId: previous.id } });
+    if (hadScore === 0) continue;
     const historical = await getTermOnlyBalance(studentId, previous.id);
     carried += historical.outstanding;
   }

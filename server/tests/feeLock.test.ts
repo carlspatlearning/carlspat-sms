@@ -8,6 +8,7 @@ import request from "supertest";
 const mockPrisma = {
   school: { findUnique: jest.fn() },
   student: { findUnique: jest.fn(), count: jest.fn() },
+  score: { count: jest.fn() },
   term: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn() },
   studentFeeItem: { findMany: jest.fn().mockResolvedValue([]) },
   feeStructure: { findMany: jest.fn() },
@@ -141,6 +142,7 @@ describe("Read-only fee carryover", () => {
     arrange({ paid: 0 });
     mockPrisma.term.findUnique.mockResolvedValue({ schoolId: "school-1", sessionId: "2026-2027", startDate: new Date("2027-01-01"), isCurrent: true });
     mockPrisma.term.findMany.mockResolvedValue([{ id: "prior-term" }]);
+    mockPrisma.score.count.mockResolvedValue(1);
     mockPrisma.feeStructure.findMany.mockImplementation(({ where }: { where: { termId: string } }) =>
       Promise.resolve(where.termId === "prior-term"
         ? [{ amount: 10000, category: { name: "Tuition Fee" }, dueDate: null }]
@@ -158,6 +160,18 @@ describe("Read-only fee carryover", () => {
       where: expect.objectContaining({ sessionId: "2026-2027" }),
     }));
     expect(mockPrisma.studentFeeItem.findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not carry an earlier term for a new pupil without scores in that term", async () => {
+    arrange({ paid: 0 });
+    mockPrisma.term.findUnique.mockResolvedValue({ schoolId: "school-1", sessionId: "2026-2027", startDate: new Date("2027-01-01"), isCurrent: true });
+    mockPrisma.term.findMany.mockResolvedValue([{ id: "prior-term" }]);
+    mockPrisma.score.count.mockResolvedValue(0);
+
+    const balance = await getFeeBalance("student-1", "current-term");
+    expect(balance.expected).toBe(50000);
+    expect(balance.items.some((item) => item.category === "Outstanding from previous terms")).toBe(false);
+    expect(mockPrisma.studentFeeItem.findMany).toHaveBeenCalledTimes(1);
   });
 });
 
